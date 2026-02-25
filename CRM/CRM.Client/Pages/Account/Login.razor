@@ -1,0 +1,54 @@
+﻿@page "/login"
+@using CRM.Client.Services.Account
+@using CRM.Shared.Account
+@inject AuthService AuthService
+@inject AuthStateService AuthState
+@inject NavigationManager Navigation
+@inject TokenStorage TokenStorage
+
+<PageTitle>Login - CRM</PageTitle>
+
+
+<FluentStack Orientation="Orientation.Vertical" Style="max-width: 400px; margin: 0 auto;">
+    <h3>Login</h3>
+
+    <FluentTextField @bind-Value="username" Placeholder="Username" Style="width: 100%;" />
+    <FluentTextField @bind-Value="password" Placeholder="Password" TextFieldType="TextFieldType.Password" Style="width: 100%;" />
+    <FluentButton Appearance="Appearance.Accent" OnClick="LoginClick">Login</FluentButton>
+
+    @if (errors.Any())
+    {
+        @foreach (var error in errors)
+        {
+            <FluentMessageBar Intent="MessageIntent.Error">
+                @error
+            </FluentMessageBar>
+        }
+    }
+</FluentStack>
+
+@code {
+    private string username = "";
+    private string password = "";
+    private List<string> errors = new();
+
+    private async Task LoginClick()
+    {
+        errors.Clear();
+
+        var request = new LoginRequest { Username = username, Password = password };
+        var result = await AuthService.LoginAsync(request);
+
+        if (result.Success && result.Data != null)
+        {
+            await TokenStorage.SetTokenAsync(result.Data.Token);
+            await AuthState.UpdateAuthStateAsync();
+
+            Navigation.NavigateTo("/");
+        }
+        else
+        {
+            errors = result.Errors;
+        }
+    }
+}

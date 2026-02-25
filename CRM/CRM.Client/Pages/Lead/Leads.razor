@@ -1,0 +1,344 @@
+﻿@page "/leads"
+@using CRM.Client.Services.Account
+@using CRM.Client.Services.Lead
+@using CRM.Shared.Lead
+@inject LeadService LeadService
+@inject NavigationManager Navigation
+@inject AuthStateService AuthState
+@inject LeadHubService LeadHubService
+@inject NavigationManager NavigationManager
+@inject TokenStorage TokenStorage
+@implements IAsyncDisposable
+
+<PageTitle>Leads - CRM</PageTitle>
+
+<FluentCard Style="margin-bottom: 2rem;">
+    <h5>@(isEditing ? (isOwner ? "Edit Lead" : "Update Status/Comment") : "Create New Lead")</h5>
+    
+    <FluentStack Orientation="Orientation.Vertical">
+        @if (!isEditing || isOwner)
+        {
+            <FluentTextField @bind-Value="name" Placeholder="Name" Style="width: 100%;" Disabled="@(isEditing && !isOwner)" />
+            <FluentTextField @bind-Value="phone" Placeholder="Phone" Style="width: 100%;" Disabled="@(isEditing && !isOwner)" />
+            <FluentTextField @bind-Value="email" Placeholder="Email" Style="width: 100%;" Disabled="@(isEditing && !isOwner)" />
+        }
+        else
+        {
+            <FluentTextField Value="@name" Placeholder="Name" Style="width: 100%;" ReadOnly="true" />
+            <FluentTextField Value="@phone" Placeholder="Phone" Style="width: 100%;" ReadOnly="true" />
+            <FluentTextField Value="@email" Placeholder="Email" Style="width: 100%;" ReadOnly="true" />
+        }
+        
+        @if (isEditing)
+        {
+            <FluentSelect TOption="string" @bind-Value="selectedStatus" Style="width: 100%;">
+                <FluentOption Value="New">New</FluentOption>
+                <FluentOption Value="InProgress">In Progress</FluentOption>
+                <FluentOption Value="Completed">Completed</FluentOption>
+                <FluentOption Value="Cancelled">Cancelled</FluentOption>
+            </FluentSelect>
+        }
+        
+        <FluentTextArea @bind-Value="comment" Placeholder="Comment" Rows="3" Style="width: 100%;" />
+        
+        <FluentStack Orientation="Orientation.Horizontal">
+            @if (isEditing)
+            {
+                <FluentButton Appearance="Appearance.Accent" OnClick="UpdateLeadClick">Update Lead</FluentButton>
+                <FluentButton Appearance="Appearance.Neutral" OnClick="CancelEdit">Cancel</FluentButton>
+            }
+            else
+            {
+                <FluentButton Appearance="Appearance.Accent" OnClick="CreateLeadClick">Create Lead</FluentButton>
+            }
+        </FluentStack>
+        
+        @if (!string.IsNullOrEmpty(message))
+        {
+            <FluentMessageBar Intent="MessageIntent.Success">@message</FluentMessageBar>
+        }
+    </FluentStack>
+</FluentCard>
+<h5>Leads List</h5>
+<FluentStack Orientation="Orientation.Horizontal" Style="margin-bottom: 1rem; gap: 0.5rem;">
+    <FluentTextField @bind-Value="searchTerm" 
+                     Placeholder="Search by name, phone or email..." 
+                     Style="flex: 1;" />
+    <FluentButton Appearance="Appearance.Accent" OnClick="Search">Search</FluentButton>
+    <FluentButton Appearance="Appearance.Neutral" OnClick='async () => { searchTerm = ""; await Search(); }'>Clear</FluentButton>
+    <FluentCheckbox @bind-Value="onlyMyLeads"
+                    @bind-Value:after="async () => { currentPage = 1; await LoadLeads(); }">
+        Only My Leads
+    </FluentCheckbox>
+</FluentStack>
+@if (pagedLeads == null)
+{
+    <FluentProgressRing>Loading...</FluentProgressRing>
+}
+else if (!pagedLeads.Items.Any())
+{
+    <FluentMessageBar Intent="MessageIntent.Info">No leads yet</FluentMessageBar>
+}
+else
+{
+    <table class="table table-hover">
+        <thead>
+            <tr>
+                <th style="cursor: pointer;" @onclick='() => Sort("Name")'>
+                    Name @(sortBy == "Name" ? (sortDescending ? "↓" : "↑") : "")
+                </th>
+                <th style="cursor: pointer;" @onclick='() => Sort("Phone")'>
+                    Phone @(sortBy == "Phone" ? (sortDescending ? "↓" : "↑") : "")
+                </th>
+                <th style="cursor: pointer;" @onclick='() => Sort("Email")'>
+                    Email @(sortBy == "Email" ? (sortDescending ? "↓" : "↑") : "")
+                </th>
+                <th style="cursor: pointer;" @onclick='() => Sort("CreatedBy")'>
+                    Created By @(sortBy == "CreatedBy" ? (sortDescending ? "↓" : "↑") : "")
+                </th>
+                <th style="cursor: pointer;" @onclick='() => Sort("Status")'>
+                    Status @(sortBy == "Status" ? (sortDescending ? "↓" : "↑") : "")
+                </th>
+                <th>Comment</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var lead in pagedLeads.Items)
+            {
+                <tr>
+                    <td>@lead.Name</td>
+                    <td>@lead.Phone</td>
+                    <td>@lead.Email</td>
+                    <td>@lead.CreatedBy</td>
+                    <td>@lead.Status</td>
+                    <td>@lead.Comment</td>
+                    <td>
+                        <FluentButton Appearance="Appearance.Lightweight" OnClick="() => EditLead(lead)">Edit</FluentButton>
+                        @if (lead.CreatedBy == AuthState.CurrentUser)
+                        {
+                            <FluentButton Appearance="Appearance.Lightweight" OnClick="() => DeleteLead(lead.Id)">Delete</FluentButton>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <FluentStack Orientation="Orientation.Horizontal" HorizontalAlignment="HorizontalAlignment.Center" VerticalAlignment="VerticalAlignment.Center" Style="margin-top: 1rem; gap: 1rem;">
+        <div>Showing @pagedLeads.Items.Count of @pagedLeads.TotalCount leads (Page @pagedLeads.PageNumber of @pagedLeads.TotalPages)</div>
+
+        <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center">
+            <span>Items per page:</span>
+            <select @bind="pageSize" @bind:after="() => ChangePageSize(pageSize)" class="form-select" style="width: 80px;">
+                @foreach (var size in pageSizeOptions)
+                {
+                    <option value="@size">@size</option>
+                }
+            </select>
+        </FluentStack>
+
+        <FluentButton Appearance="Appearance.Neutral" Disabled="@(currentPage <= 1)" OnClick="PreviousPage">Previous</FluentButton>
+        <FluentButton Appearance="Appearance.Neutral" Disabled="@(currentPage >= pagedLeads.TotalPages)" OnClick="NextPage">Next</FluentButton>
+    </FluentStack>
+}
+
+
+@code {
+    private string name = "";
+    private string phone = "";
+    private string email = "";
+    private string comment = "";
+    private string message = "";
+    private PagedResult? pagedLeads;
+    private int currentPage = 1;
+    private int pageSize = 20;
+    private string searchTerm = "";
+    private string sortBy = "Id";
+    private bool sortDescending = true;
+    private List<int> pageSizeOptions = new() { 5, 10, 20, 50 };
+    private LeadDto? editingLead = null;
+    private bool isEditing = false;
+    private bool isOwner = false;
+    private bool onlyMyLeads = false;
+    private string selectedStatus = "New";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadLeads();
+
+        var hubUrl = NavigationManager.ToAbsoluteUri("/leadhub");
+        await LeadHubService.StartAsync(hubUrl.ToString());
+        LeadHubService.OnLeadChanged += OnLeadChangedHandler;
+    }
+
+    private async void OnLeadChangedHandler()
+    {
+        await LoadLeads();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task LoadLeads()
+    {
+        try
+        {
+            var filter = new LeadFilterRequest
+            {
+                PageNumber = currentPage,
+                PageSize = pageSize,
+                SearchTerm = searchTerm,
+                SortBy = sortBy,
+                SortDescending = sortDescending,
+                OnlyMyLeads = onlyMyLeads
+            };
+            pagedLeads = await LeadService.GetLeadsAsync(filter);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            await TokenStorage.RemoveTokenAsync();
+            await AuthState.UpdateAuthStateAsync();
+            Navigation.NavigateTo("/login");
+        }
+    }
+
+    private async Task Search()
+    {
+        currentPage = 1;
+        await LoadLeads();
+    }
+
+    private async Task Sort(string column)
+    {
+        if (sortBy == column)
+        {
+            sortDescending = !sortDescending;
+        }
+        else
+        {
+            sortBy = column;
+            sortDescending = true;
+        }
+        await LoadLeads();
+    }
+
+    private async Task NextPage()
+    {
+        if (pagedLeads != null && currentPage < pagedLeads.TotalPages)
+        {
+            currentPage++;
+            await LoadLeads();
+        }
+    }
+
+    private async Task PreviousPage()
+    {
+        if (currentPage > 1)
+        {
+            currentPage--;
+            await LoadLeads();
+        }
+    }
+
+    private async Task ChangePageSize(int newSize)
+    {
+        pageSize = newSize;
+        currentPage = 1;
+        await LoadLeads();
+    }
+
+    private async Task CreateLeadClick()
+    {
+        var request = new CreateLeadRequest
+        {
+            Name = name,
+            Phone = phone,
+            Email = email,
+            Comment = comment
+        };
+
+        var success = await LeadService.CreateLeadAsync(request);
+
+        if (success)
+        {
+            message = "Lead created successfully!";
+            name = phone = email = comment = "";
+            await Task.Delay(2000);
+            message = "";
+        }
+    }
+    private async Task DeleteLead(int id)
+    {
+        var success = await LeadService.DeleteLeadAsync(id);
+
+        if (success)
+        {
+            message = "Lead deleted successfully!";
+            await Task.Delay(2000);
+            message = "";
+        }
+    }
+
+    private void EditLead(LeadDto lead)
+    {
+        editingLead = lead;
+        isEditing = true;
+        isOwner = lead.CreatedBy == AuthState.CurrentUser;
+        name = lead.Name;
+        phone = lead.Phone;
+        email = lead.Email;
+        comment = lead.Comment;
+        selectedStatus = lead.Status;
+    }
+
+    private async Task UpdateLeadClick()
+    {
+        if (editingLead == null) return;
+
+        bool success;
+
+        if (isOwner)
+        {
+            var request = new UpdateLeadRequest
+            {
+                Id = editingLead.Id,
+                Name = name,
+                Phone = phone,
+                Email = email,
+                Status = selectedStatus,
+                Comment = comment
+            };
+            success = await LeadService.UpdateLeadAsync(request);
+        }
+        else
+        {
+            var request = new UpdateLeadStatusRequest
+            {
+                Id = editingLead.Id,
+                Status = selectedStatus,
+                Comment = comment
+            };
+            success = await LeadService.UpdateLeadStatusAsync(request);
+        }
+
+        if (success)
+        {
+            message = "Lead updated successfully!";
+            CancelEdit();
+            await Task.Delay(2000);
+            message = "";
+        }
+    }
+
+    private void CancelEdit()
+    {
+        isEditing = false;
+        editingLead = null;
+        name = phone = email = comment = "";
+        selectedStatus = "New";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        LeadHubService.OnLeadChanged -= OnLeadChangedHandler;
+        await LeadHubService.DisposeAsync();
+    }
+}

@@ -1,0 +1,71 @@
+﻿@using CRM.Client.Services.Account
+@inject TokenStorage TokenStorage
+@inject NavigationManager Navigation
+@inject AuthStateService AuthState
+
+<div class="top-row ps-3 navbar navbar-dark">
+    <div class="container-fluid">
+        <a class="navbar-brand" href="">CRM</a>
+    </div>
+</div>
+
+<input type="checkbox" title="Navigation menu" class="navbar-toggler" />
+
+<div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
+    <nav class="flex-column">
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
+                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
+            </NavLink>
+        </div>
+
+        @if (AuthState.CurrentUser == null)
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="login">
+                    <span class="bi bi-lock-fill-nav-menu" aria-hidden="true"></span> Login
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="register">
+                    <span class="bi bi-person-plus-fill-nav-menu" aria-hidden="true"></span> Register
+                </NavLink>
+            </div>
+        }
+        else
+        {
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="leads">
+                    <span class="bi bi-people-fill-nav-menu" aria-hidden="true"></span> Leads
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="change-password">
+                    <span class="bi bi-shield-fill-nav-menu" aria-hidden="true"></span> @AuthState.CurrentUser
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" @onclick="LogoutClick">
+                    <span class="bi bi-box-arrow-right-nav-menu" aria-hidden="true"></span> Logout
+                </NavLink>
+            </div>
+        }
+    </nav>
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        await AuthState.UpdateAuthStateAsync();
+        AuthState.OnChange += StateHasChanged;
+    }
+    private async Task LogoutClick()
+    {
+        await TokenStorage.RemoveTokenAsync();
+        await AuthState.UpdateAuthStateAsync();
+        Navigation.NavigateTo("/login");
+    }
+}

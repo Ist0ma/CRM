@@ -1,0 +1,59 @@
+﻿@page "/register"
+@using CRM.Client.Services.Account
+@using CRM.Shared.Account
+@inject AuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Register - CRM</PageTitle>
+
+<FluentStack Orientation="Orientation.Vertical" Style="max-width: 400px; margin: 0 auto;">
+    <h3>Register</h3>
+
+    <FluentTextField @bind-Value="username" Placeholder="Username" Style="width: 100%;" />
+    <FluentTextField @bind-Value="password" Placeholder="Password" TextFieldType="TextFieldType.Password" Style="width: 100%;" />
+    <FluentButton Appearance="Appearance.Accent" OnClick="RegisterClick">Register</FluentButton>
+
+    @if (errors.Any())
+    {
+        @foreach (var error in errors)
+        {
+            <FluentMessageBar Intent="MessageIntent.Error">
+                @error
+            </FluentMessageBar>
+        }
+    }
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <FluentMessageBar Intent="MessageIntent.Success">
+            @successMessage
+        </FluentMessageBar>
+    }
+</FluentStack>
+
+@code {
+    private string username = "";
+    private string password = "";
+    private List<string> errors = new();
+    private string successMessage = "";
+
+    private async Task RegisterClick()
+    {
+        errors.Clear();
+        successMessage = "";
+
+        var request = new RegisterRequest { Username = username, Password = password };
+        var result = await AuthService.RegisterAsync(request);
+
+        if (result.Success)
+        {
+            successMessage = "Registration successful! Redirecting to login...";
+            await Task.Delay(1500);
+            Navigation.NavigateTo("/login");
+        }
+        else
+        {
+            errors = result.Errors;
+        }
+    }
+}
